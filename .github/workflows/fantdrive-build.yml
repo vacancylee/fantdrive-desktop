@@ -132,13 +132,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item -Recurse -Force "$stage\bearer" -ErrorAction SilentlyContinue
 
-          # ---- 3. 非 Qt 运行时 DLL（名单照官方 collect 脚本）
-          foreach ($pat in 'freetype*.dll','libcrypto-3*.dll','libssl-3*.dll','libp11.dll','kdsingleapplication*.dll','zlib1*.dll','KF6Archive*.dll','bz2*.dll','liblzma*.dll','zstd*.dll','pcre2-16*.dll','libpng16*.dll','harfbuzz*.dll','jpeg62*.dll','brotlicommon*.dll','brotlidec*.dll','libsqlite*.dll','b2-1.dll') {
-              $f = Get-ChildItem "$prefix\bin\$pat" -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($f) { Copy-Item $f.FullName $stage } else { Write-Host "::warning::未找到 $pat" }
+          # ---- 3. 非 Qt 运行时 DLL（名单照官方 collect 脚本；全匹配拷贝——run8 曾
+          #         因 Select -First 1 拿到 harfbuzz-cairo.dll 而漏掉 Qt6Gui 需要的 harfbuzz.dll）
+          foreach ($pat in 'freetype*.dll','libcrypto-3*.dll','libssl-3*.dll','libp11.dll','kdsingleapplication*.dll','zlib1*.dll','KF6Archive*.dll','bz2*.dll','liblzma*.dll','zstd*.dll','pcre2-16*.dll','libpng16*.dll','harfbuzz.dll','jpeg62*.dll','brotlicommon*.dll','brotlidec*.dll','libsqlite*.dll','b2-1.dll') {
+              $fs = Get-ChildItem "$prefix\bin\$pat" -ErrorAction SilentlyContinue
+              if ($fs) { $fs | ForEach-Object { Copy-Item $_.FullName $stage } } else { Write-Host "::warning::未找到 $pat" }
           }
           New-Item -ItemType Directory -Force "$stage\tls" | Out-Null
           Copy-Item "$prefix\plugins\tls\qopensslbackend.dll" "$stage\tls\"
+
+          # ---- 3.5 DLL 闭包校验：stage 内所有 PE 的非系统导入必须能在 stage 内解析
+          python -m pip install -q pefile
+          python "${{ github.workspace }}/.github/scripts/check-dll-closure.py" "$stage"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           # ---- 4. VC++ 运行时（CRT + OpenMP）
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
