@@ -106,22 +106,74 @@ jobs:
       - name: Build MSI
         shell: pwsh
         run: |
-          $buildDir = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
-          $bat = Get-ChildItem -Path $buildDir -Recurse -Filter make-msi.bat | Select-Object -First 1
-          if (-not $bat) { throw "make-msi.bat not found under $buildDir (BUILD_WIN_MSI 未生效？)" }
+          $ErrorActionPreference = 'Stop'
+          $prefix = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}"
+          $stage  = "${{ github.workspace }}\msi-stage"
+          # ---- 1. collect 目录：平铺客户端本体（对照官方 nextcloud/client-building
+          #         single-build-installer-collect.bat；WinShellExt.wxs 以
+          #         $(var.HarvestAppDir)\NCContextMenu.dll 引用根目录文件）
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item -Recurse "$prefix\i18n" "$stage\i18n"
+          Copy-Item "$prefix\bin\*" $stage -Exclude *.pdb,*.lib
+          Copy-Item "$prefix\config\FantDrive\sync-exclude.lst" $stage
+          $ico = Get-ChildItem "$prefix\build\nextcloud-client\work\build\src\gui\*.ico" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($ico) { Copy-Item $ico.FullName "$stage\fantdrive.ico" }
+          elseif (Test-Path "${{ github.workspace }}\admin\win\nsi\installer.ico") { Copy-Item "${{ github.workspace }}\admin\win\nsi\installer.ico" "$stage\fantdrive.ico" }
+          Copy-Item "${{ github.workspace }}\admin\win\nsi\qt.conf" $stage
+
+          # ---- 2. windeployqt 解析 Qt 依赖闭包
+          $env:Path = "$prefix\bin;$env:Path"
+          & windeployqt --compiler-runtime --qmldir "${{ github.workspace }}\src" --release --force "$stage\fantdrive.exe" "$stage\fantdrive_csync.dll" "$stage\fantdrivecmd.exe" "$stage\fantdrivesync.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force "$stage\bearer" -ErrorAction SilentlyContinue
+
+          # ---- 3. 非 Qt 运行时 DLL（名单照官方 collect 脚本）
+          foreach ($pat in 'freetype*.dll','libcrypto-3*.dll','libssl-3*.dll','libp11.dll','kdsingleapplication*.dll','zlib1*.dll','KF6Archive*.dll','bz2*.dll','liblzma*.dll','zstd*.dll','pcre2-16*.dll','libpng16*.dll','harfbuzz*.dll','jpeg62*.dll','brotlicommon*.dll','brotlidec*.dll','libsqlite*.dll','b2-1.dll') {
+              $f = Get-ChildItem "$prefix\bin\$pat" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($f) { Copy-Item $f.FullName $stage } else { Write-Host "::warning::未找到 $pat" }
+          }
+          New-Item -ItemType Directory -Force "$stage\tls" | Out-Null
+          Copy-Item "$prefix\plugins\tls\qopensslbackend.dll" "$stage\tls\"
+
+          # ---- 4. VC++ 运行时（CRT + OpenMP）
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          foreach ($sub in 'Microsoft.VC143.CRT','Microsoft.VC143.OpenMP') {
+              $dir = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Sort-Object { [version]$_.Name } -Descending |
+                     ForEach-Object { Join-Path $_.FullName "x64\$sub" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+              if ($dir) { Copy-Item "$dir\*" $stage } else { Write-Host "::warning::未找到 $sub" }
+          }
+
+          # ---- 5. uuidgen（make-msi.bat 用它生成 ProductCode；Windows SDK 自带，缺则打 shim）
+          $ug = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like '10.*' } | Sort-Object { [version]$_.Name } -Descending |
+                ForEach-Object { Join-Path $_.FullName 'x64\uuidgen.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($ug) { $env:Path = "$(Split-Path $ug);$env:Path" }
+          else {
+              $shim = "$env:RUNNER_TEMP\uuidgen-shim"
+              New-Item -ItemType Directory -Force $shim | Out-Null
+              "@echo {$([guid]::NewGuid().ToString().ToUpper())}" | Out-File "$shim\uuidgen.bat" -Encoding ascii
+              $env:Path = "$shim;$env:Path"
+              Write-Host "::warning::Windows SDK uuidgen 未找到，使用 shim 生成 ProductCode"
+          }
+
+          # ---- 6. 在 <prefix>\msi 下运行 make-msi.bat（wxs/xsl/助手 DLL 由 craft install 铺到这里）
+          $msiDir = "$prefix\msi"
+          if (-not (Test-Path "$msiDir\make-msi.bat")) { throw "make-msi.bat 不在 $msiDir（craft install 未铺开 MSI 素材？）" }
           $wixDir = (Get-ChildItem 'C:\Program Files (x86)\WiX Toolset v3.*' -Directory | Select-Object -First 1).FullName
           if (-not $wixDir) { throw "WiX Toolset v3 not found" }
           $env:WIX = $wixDir
           $env:Path = "$wixDir\bin;$env:Path"
-          # HarvestAppDir = craft 安装前缀（heat 收集客户端 + 全部依赖 DLL，collect-transform.xsl 负责过滤）
-          Push-Location $bat.Directory.FullName
-          & cmd /c "`"$($bat.FullName)`" `"${{ github.workspace }}\${{ env.CRAFT_TARGET }}`""
-          if($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location $msiDir
+          & cmd /c "make-msi.bat `"$stage`""
+          $rc = $LASTEXITCODE
           Pop-Location
-          $msi = Get-ChildItem -Path $buildDir -Recurse -Filter *.msi | Select-Object -First 1
+          if ($rc -ne 0) { exit $rc }
+          $msi = Get-ChildItem "$msiDir\*.msi" | Select-Object -First 1
           if (-not $msi) { throw "MSI not produced" }
           Copy-Item $msi.FullName "${{ github.workspace }}\FantDrive-windows-x64.msi"
-          echo "MSI: $($msi.FullName)"
+          Write-Host "MSI: $($msi.FullName)"
 
       - name: Upload MSI
         uses: actions/upload-artifact@v4
@@ -148,6 +200,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Select Xcode 26（NSGlassEffectView 需 macOS 26 SDK；镜像没有则靠源码编译期守卫回退）
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "::warning::镜像无 Xcode 26，用默认 Xcode + 编译期守卫（托盘弹窗退化为毛玻璃旧样式）"
+          fi
+          xcodebuild -version
+          xcrun --show-sdk-version
 
       - name: Install Inkscape
         run: brew install --cask inkscape

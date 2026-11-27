@@ -97,6 +97,8 @@ NSStackView *configurePopupPanel(NSPanel *panel)
     stack.spacing = 0;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
 
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    // FantDrive: NSGlassEffectView 只在 macOS 26 SDK 中声明，旧 SDK 编译时整块剔除（运行时守卫不变）
     if (@available(macOS 26.0, *)) {
         auto container = [[NSView alloc] init];
         container.wantsLayer = YES;
@@ -116,7 +118,9 @@ NSStackView *configurePopupPanel(NSPanel *panel)
             [glassEffectView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
             [glassEffectView.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
         ]];
-    } else {
+    } else
+#endif
+    {
         auto container = [[NSView alloc] init];
         container.wantsLayer = YES;
         container.layer.cornerRadius = kCornerRadius;
