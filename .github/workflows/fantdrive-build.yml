@@ -1,0 +1,179 @@
+# FantDrive 品牌客户端构建（基于上游 windows-build-and-test.yml / macos-craft-ci.yml 改造）
+# 触发：手动 workflow_dispatch。产物：Windows MSI + macOS 未签名 app zip（无 File Provider 降级版）
+name: FantDrive Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: '构建平台'
+        type: choice
+        options: [all, windows, macos]
+        default: all
+
+jobs:
+  # ------------------------------------------------------------------ Windows
+  windows:
+    if: ${{ inputs.platform != 'macos' }}
+    name: Windows MSI
+    runs-on: windows-2022
+    env:
+      CRAFT_TARGET: windows-msvc2022_64-cl
+      CRAFT_MASTER_LOCATION: ${{ github.workspace }}\CraftMaster
+      CRAFT_MASTER_CONFIG: ${{ github.workspace }}\craftmaster.ini
+      PYTHON_VERSION: '3.12'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Resolve Craft dependency revisions
+        id: craft-revisions
+        shell: pwsh
+        run: |
+          function configValue($key) {
+              $escapedKey = [regex]::Escape($key)
+              $matches = @(Select-String -Path "${{ env.CRAFT_MASTER_CONFIG }}" -Pattern "^\s*$escapedKey\s*=\s*(.+?)\s*$")
+              if($matches.Count -ne 1) { throw "Expected exactly one $key value in craftmaster.ini." }
+              return $matches[0].Matches[0].Groups[1].Value.Trim()
+          }
+          $kdeBlueprintRef = configValue "craft/craft-blueprints-kde.revision"
+          $nextcloudBlueprintRef = configValue "craft/craft-blueprints-nextcloud.revision"
+          @(
+              "kde_ref=$kdeBlueprintRef"
+              "nextcloud_ref=$nextcloudBlueprintRef"
+          ) | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Restore Craft dependencies
+        id: craft-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.CRAFT_MASTER_LOCATION }}
+            ${{ env.CRAFT_MASTER_CONFIG }}
+            ${{ github.workspace }}\craft-clone
+            ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.kde_ref }}-${{ steps.craft-revisions.outputs.nextcloud_ref }}
+
+      - name: Install Craft Master with Nextcloud Client Deps
+        if: steps.craft-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          & cmd /C "git clone -q --depth=1 https://github.com/KDE/craftmaster.git ${{ env.CRAFT_MASTER_LOCATION }} 2>&1"
+          function craft() {
+              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          }
+          craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|${{ steps.craft-revisions.outputs.kde_ref }}|"
+          craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|${{ steps.craft-revisions.outputs.nextcloud_ref }}|"
+          craft craft
+          craft --install-deps nextcloud-client
+
+      - name: Save Craft dependencies
+        if: steps.craft-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.CRAFT_MASTER_LOCATION }}
+            ${{ env.CRAFT_MASTER_CONFIG }}
+            ${{ github.workspace }}\craft-clone
+            ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.kde_ref }}-${{ steps.craft-revisions.outputs.nextcloud_ref }}
+
+      - name: Install Inkscape and WiX
+        shell: pwsh
+        run: |
+          choco install inkscape -y --no-progress
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+              choco install wixtoolset -y --no-progress
+          }
+          $wix = 'C:\Program Files (x86)\WiX Toolset v3.14\bin'
+          if (Test-Path $wix) { echo $wix | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          function craft() {
+              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          }
+          craft --src-dir ${{ github.workspace }} nextcloud-client
+
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          $buildDir = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
+          $bat = Get-ChildItem -Path $buildDir -Recurse -Filter make-msi.bat | Select-Object -First 1
+          if (-not $bat) { throw "make-msi.bat not found under $buildDir (BUILD_WIN_MSI 未生效？)" }
+          Push-Location $bat.Directory.FullName
+          & cmd /c "`"$($bat.FullName)`""
+          if($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          $msi = Get-ChildItem -Path $buildDir -Recurse -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { throw "MSI not produced" }
+          Copy-Item $msi.FullName "${{ github.workspace }}\FantDrive-windows-x64.msi"
+          echo "MSI: $($msi.FullName)"
+
+      - name: Upload MSI
+        uses: actions/upload-artifact@v4
+        with:
+          name: FantDrive-windows-x64-msi
+          path: FantDrive-windows-x64.msi
+          retention-days: 30
+
+  # ------------------------------------------------------------------ macOS
+  macos:
+    if: ${{ inputs.platform != 'windows' }}
+    name: macOS app（降级版·无 File Provider）
+    runs-on: macos-15
+    env:
+      CRAFT_TARGET: macos-clang-arm64
+      CRAFT_MASTER_LOCATION: ${{ github.workspace }}/CraftMaster
+      CRAFT_MASTER_CONFIG: ${{ github.workspace }}/craftmaster.ini
+      PYTHON_VERSION: '3.12'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Inkscape
+        run: brew install --cask inkscape
+
+      - name: Install Craft Master with Nextcloud Client Deps
+        run: |
+          git clone -q --depth=1 https://github.com/KDE/craftmaster.git "$CRAFT_MASTER_LOCATION"
+          craft() { python "$CRAFT_MASTER_LOCATION/CraftMaster.py" --config "$CRAFT_MASTER_CONFIG" --target "$CRAFT_TARGET" -c "$@"; }
+          craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|stable-35.0|"
+          craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|stable-35.0|"
+          craft craft
+          craft --install-deps nextcloud-client
+
+      - name: Compile（buildFileProviderModule=False）
+        run: |
+          python "$CRAFT_MASTER_LOCATION/CraftMaster.py" --config "$CRAFT_MASTER_CONFIG" --target "$CRAFT_TARGET" -c \
+            --options nextcloud-client.srcDir=${{ github.workspace }} \
+            --options nextcloud-client.buildFileProviderModule=False \
+            nextcloud-client
+
+      - name: Package app
+        run: |
+          BUILD_DIR="${{ github.workspace }}/${CRAFT_TARGET}/build/nextcloud-client/work/build"
+          APP=$(find "$BUILD_DIR" -maxdepth 3 -name "*.app" -type d | head -1)
+          [ -n "$APP" ] || { echo "no .app found"; ls "$BUILD_DIR/bin" || true; exit 1; }
+          echo "App bundle: $APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" FantDrive-macos-arm64-unsigned.zip
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: FantDrive-macos-arm64-unsigned
+          path: FantDrive-macos-arm64-unsigned.zip
+          retention-days: 30

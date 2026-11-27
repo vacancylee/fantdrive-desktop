@@ -151,7 +151,8 @@ bool Theme::isBranded() const
 
 QString Theme::appNameGUI() const
 {
-    return APPLICATION_NAME;
+    // FantDrive brand: human-readable GUI name (APPLICATION_NAME stays ASCII)
+    return QString::fromUtf8("芬特企业盘");
 }
 
 QString Theme::appName() const

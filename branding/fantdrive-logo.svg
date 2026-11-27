@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B6FE0"/>
+      <stop offset="1" stop-color="#1B3F9E"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="8" width="80" height="80" rx="18" fill="url(#g)"/>
+  <text x="44" y="66" font-size="46" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">芬</text>
+  <text x="98" y="52" font-size="34" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-weight="600" fill="#ffffff">芬特企业盘</text>
+  <text x="98" y="78" font-size="17" font-family="PingFang SC, Microsoft YaHei, sans-serif" fill="#cfe0ff">Fant Enterprise Drive</text>
+</svg>
