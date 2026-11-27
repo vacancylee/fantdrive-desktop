@@ -140,7 +140,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -property installationPath
           foreach ($sub in 'Microsoft.VC143.CRT','Microsoft.VC143.OpenMP') {
-              $dir = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Sort-Object { [version]$_.Name } -Descending |
+              $dir = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Where-Object { $_.Name -match '^\d' } | Sort-Object { [version]$_.Name } -Descending |
                      ForEach-Object { Join-Path $_.FullName "x64\$sub" } | Where-Object { Test-Path $_ } | Select-Object -First 1
               if ($dir) { Copy-Item "$dir\*" $stage } else { Write-Host "::warning::未找到 $sub" }
           }
