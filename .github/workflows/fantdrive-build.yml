@@ -280,14 +280,27 @@ jobs:
             [ -n "$SRC" ] || { echo "::error::$lib 在构建树中未找到"; exit 1; }
             cp -fL "$SRC" "$APP/Contents/Frameworks/$lib"
           done
-          # fantdrivecmd 残留 runner 绝对路径依赖，改写为 bundle 内相对路径
-          CMD="$APP/Contents/MacOS/fantdrivecmd"
-          for dep in $(otool -L "$CMD" | grep -oE '/Users/runner/[^ ]+\.dylib' || true); do
-            install_name_tool -change "$dep" "@loader_path/../Frameworks/$(basename "$dep")" "$CMD"
+          # 改写所有残留的 runner 绝对路径依赖（binaries 和 dylib 都要——run12 的
+          # libfantdrivesync 自身就引用绝对路径 libcrypto；runner 上冒烟测不出来，
+          # 因为绝对路径在 runner 上恰好存在，必须靠 otool 复查兜底）
+          for bin in "$APP/Contents/MacOS/"*; do
+            for dep in $(otool -L "$bin" | grep -oE '/Users/runner/[^ ]+\.dylib' || true); do
+              install_name_tool -change "$dep" "@loader_path/../Frameworks/$(basename "$dep")" "$bin"
+            done
           done
-          ! otool -L "$CMD" | grep -E '^\s+/Users/runner/' || { echo "::error::fantdrivecmd 仍有绝对路径依赖"; otool -L "$CMD"; exit 1; }
+          for lib in "$APP/Contents/Frameworks/"*.dylib; do
+            # 自身 install name 也可能是绝对路径（run12 的 liblzma.5.dylib）
+            case "$(otool -D "$lib" | sed -n 2p)" in
+              /Users/runner/*) install_name_tool -id "@loader_path/$(basename "$lib")" "$lib" ;;
+            esac
+            for dep in $(otool -L "$lib" | grep -oE '/Users/runner/[^ ]+\.dylib' || true); do
+              install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$lib"
+            done
+          done
+          if otool -L "$APP/Contents/MacOS/"* "$APP/Contents/Frameworks/"*.dylib | grep -E '^\s+/Users/runner/'; then
+            echo "::error::仍有绝对路径依赖"; exit 1
+          fi
           # 修改后重签 adhoc（arm64 无有效签名无法启动）
-          codesign --force --sign - "$APP/Contents/Frameworks/libfantdrivesync.0.dylib" "$APP/Contents/Frameworks/libfantdrive_csync.0.dylib" "$CMD"
           codesign --force --deep --sign - "$APP"
 
           # 冒烟测试：能打印版本号说明动态库全部解析成功（run7 的 dyld 崩溃就是缺这步）
