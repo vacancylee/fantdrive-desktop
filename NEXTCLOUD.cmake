@@ -59,8 +59,8 @@ endif()
 set( APPLICATION_CONFIG_NAME "${APPLICATION_EXECUTABLE}" )
 set( APPLICATION_DOMAIN     "fant.dev" )                # TODO: 确认对外域名
 set( APPLICATION_VENDOR     "Fantlabs" )                # TODO: 确认厂商名（进注册表 HKLM\Software\<Vendor>\<AppName>，保持 ASCII）
-set( APPLICATION_UPDATE_URL "" CACHE STRING "URL for updater" )  # 不使用官方更新通道；配合 BUILD_UPDATER=OFF
-set( APPLICATION_HELP_URL   "" CACHE STRING "URL for the help menu" ) # TODO: 可指向内部文档
+set( APPLICATION_UPDATE_URL "https://updates.fant.dev/fantdrive" CACHE STRING "URL for updater" ) # config.h.in 是 #cmakedefine，空值=宏未定义=编译错误，必须非空；BUILD_UPDATER=OFF 下不会被请求
+set( APPLICATION_HELP_URL   "https://fant.dev" CACHE STRING "URL for the help menu" ) # 必须非空（#cmakedefine），TODO: 换内部文档地址
 
 # macOS 图标：品牌构建（APPLICATION_NAME != "Nextcloud"）自动走 legacy
 # Inkscape + ECM .icns 管线（NEXTCLOUD.cmake 原 L58-78 逻辑对本品牌不适用，
