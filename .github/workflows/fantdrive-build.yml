@@ -57,7 +57,7 @@ jobs:
             ${{ env.CRAFT_MASTER_CONFIG }}
             ${{ github.workspace }}\craft-clone
             ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.kde_ref }}-${{ steps.craft-revisions.outputs.nextcloud_ref }}
+          key: ${{ runner.os }}-craft-v2-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.kde_ref }}-${{ steps.craft-revisions.outputs.nextcloud_ref }}
 
       - name: Install Craft Master with Nextcloud Client Deps
         if: steps.craft-cache.outputs.cache-hit != 'true'
@@ -82,7 +82,7 @@ jobs:
             ${{ env.CRAFT_MASTER_CONFIG }}
             ${{ github.workspace }}\craft-clone
             ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
-          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.kde_ref }}-${{ steps.craft-revisions.outputs.nextcloud_ref }}
+          key: ${{ runner.os }}-craft-v2-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.kde_ref }}-${{ steps.craft-revisions.outputs.nextcloud_ref }}
 
       - name: Install Inkscape and WiX
         shell: pwsh
