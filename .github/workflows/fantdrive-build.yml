@@ -292,7 +292,8 @@ jobs:
           codesign --force --deep --sign - "$APP"
 
           # 冒烟测试：能打印版本号说明动态库全部解析成功（run7 的 dyld 崩溃就是缺这步）
-          VER=$(QT_QPA_PLATFORM=minimal "$APP/Contents/MacOS/FantDrive" --version 2>&1) || { echo "::error::冒烟测试失败"; echo "$VER"; exit 1; }
+          # 注意只能用默认 cocoa 插件（bundle 里没有 minimal/offscreen）
+          VER=$("$APP/Contents/MacOS/FantDrive" --version 2>&1) || { echo "::error::冒烟测试失败"; echo "$VER"; exit 1; }
           echo "smoke test: $VER"
 
           ditto -c -k --sequesterRsrc --keepParent "$APP" FantDrive-macos-arm64-unsigned.zip
