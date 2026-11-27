@@ -566,6 +566,18 @@ else()
 endif()
 
 file(GLOB OWNCLOUD_ICONS "${theme_dir}/colored/*-${APPLICATION_ICON_NAME}-icon*")
+# FantDrive debug + fallback: glob sometimes misses freshly generated icons
+if(NOT OWNCLOUD_ICONS)
+    message(STATUS "FANTDRIVE-DEBUG glob empty; theme_dir=${theme_dir} ICON_NAME=${APPLICATION_ICON_NAME}")
+    file(GLOB _fd_dbg "${theme_dir}/colored/*")
+    message(STATUS "FANTDRIVE-DEBUG colored dir: ${_fd_dbg}")
+    foreach(size IN ITEMS 16;20;24;32;40;48;64;128;256;512;1024)
+        if(EXISTS "${theme_dir}/colored/${size}-${APPLICATION_ICON_NAME}-icon.png")
+            list(APPEND OWNCLOUD_ICONS "${theme_dir}/colored/${size}-${APPLICATION_ICON_NAME}-icon.png")
+        endif()
+    endforeach()
+    message(STATUS "FANTDRIVE-DEBUG fallback icons: ${OWNCLOUD_ICONS}")
+endif()
 
 if(APPLE AND MACOS_USE_ICON_COMPOSER)
     include(CompileAppleIconComposer)
