@@ -280,7 +280,7 @@ jobs:
           for dep in $(otool -L "$CMD" | grep -oE '/Users/runner/[^ ]+\.dylib' || true); do
             install_name_tool -change "$dep" "@loader_path/../Frameworks/$(basename "$dep")" "$CMD"
           done
-          ! otool -L "$CMD" | grep -q '/Users/runner/' || { echo "::error::fantdrivecmd 仍有绝对路径依赖"; otool -L "$CMD"; exit 1; }
+          ! otool -L "$CMD" | grep -E '^\s+/Users/runner/' || { echo "::error::fantdrivecmd 仍有绝对路径依赖"; otool -L "$CMD"; exit 1; }
           # 修改后重签 adhoc（arm64 无有效签名无法启动）
           codesign --force --sign - "$APP/Contents/Frameworks/libfantdrivesync.0.dylib" "$APP/Contents/Frameworks/libfantdrive_csync.0.dylib" "$CMD"
           codesign --force --deep --sign - "$APP"
