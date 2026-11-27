@@ -115,7 +115,11 @@ jobs:
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item -Recurse "$prefix\i18n" "$stage\i18n"
-          Copy-Item "$prefix\bin\*" $stage -Exclude *.pdb,*.lib
+          # 只拷客户端自身文件：craft 前缀 bin\ 里还混着 LLVM/clang 等构建工具链
+          # （run6 全量拷贝导致 MSI 膨胀到 941MB）；Qt 依赖闭包由 windeployqt 补齐
+          Copy-Item "$prefix\bin\fantdrive*" $stage -Exclude *.pdb
+          Copy-Item "$prefix\bin\CfApiShellExtensions.dll","$prefix\bin\NCContextMenu.dll","$prefix\bin\NCOverlays.dll" $stage
+          Copy-Item -Recurse "$prefix\bin\visualelements" $stage
           Copy-Item "$prefix\config\FantDrive\sync-exclude.lst" $stage
           $ico = Get-ChildItem "$prefix\build\nextcloud-client\work\build\src\gui\*.ico" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($ico) { Copy-Item $ico.FullName "$stage\fantdrive.ico" }
