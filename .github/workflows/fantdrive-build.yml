@@ -235,9 +235,14 @@ jobs:
       - name: Package app
         run: |
           BUILD_DIR="${{ github.workspace }}/${CRAFT_TARGET}/build/nextcloud-client/work/build"
-          APP=$(find "$BUILD_DIR" -maxdepth 3 -name "*.app" -type d | head -1)
-          [ -n "$APP" ] || { echo "no .app found"; ls "$BUILD_DIR/bin" || true; exit 1; }
+          # 只认 FantDrive.app，排除 *Test.app（run5 曾把 FileActionsModelTest.app 当产物打包）
+          APP=$(find "$BUILD_DIR" -maxdepth 4 -name "FantDrive.app" -type d | head -1)
+          if [ -z "$APP" ]; then
+            echo "::error::FantDrive.app not found under $BUILD_DIR"; find "$BUILD_DIR" -maxdepth 3 -name "*.app" -type d; exit 1
+          fi
           echo "App bundle: $APP"
+          # 基本 sanity check：主二进制存在且非空
+          test -s "$APP/Contents/MacOS/FantDrive" || { echo "::error::主二进制缺失"; ls -la "$APP/Contents/MacOS/" || true; exit 1; }
           ditto -c -k --sequesterRsrc --keepParent "$APP" FantDrive-macos-arm64-unsigned.zip
 
       - name: Upload app
