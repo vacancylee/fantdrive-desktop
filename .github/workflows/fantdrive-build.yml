@@ -141,8 +141,7 @@ jobs:
           New-Item -ItemType Directory -Force "$stage\tls" | Out-Null
           Copy-Item "$prefix\plugins\tls\qopensslbackend.dll" "$stage\tls\"
 
-          # ---- 3.5 DLL 闭包校验：stage 内所有 PE 的非系统导入必须能在 stage 内解析
-          python -m pip install -q pefile
+          # ---- 3.5 DLL 闭包校验：stage 内所有 PE 的导入必须能解析（含入口点，纯标准库）
           python "${{ github.workspace }}/.github/scripts/check-dll-closure.py" "$stage"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
