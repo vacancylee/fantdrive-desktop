@@ -220,7 +220,18 @@ jobs:
       - name: Install Inkscape
         run: brew install --cask inkscape
 
+      - name: Restore Craft cache
+        id: craft-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.CRAFT_MASTER_LOCATION }}
+            ${{ github.workspace }}/craft-clone
+            ${{ github.workspace }}/${{ env.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ hashFiles('craftmaster.ini') }}
+
       - name: Install Craft Master with Nextcloud Client Deps
+        if: steps.craft-cache.outputs.cache-hit != 'true'
         run: |
           git clone -q --depth=1 https://github.com/KDE/craftmaster.git "$CRAFT_MASTER_LOCATION"
           craft() { python "$CRAFT_MASTER_LOCATION/CraftMaster.py" --config "$CRAFT_MASTER_CONFIG" --target "$CRAFT_TARGET" -c "$@"; }
@@ -228,6 +239,16 @@ jobs:
           craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|stable-35.0|"
           craft craft
           craft --install-deps nextcloud-client
+
+      - name: Save Craft cache
+        if: steps.craft-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.CRAFT_MASTER_LOCATION }}
+            ${{ github.workspace }}/craft-clone
+            ${{ github.workspace }}/${{ env.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-v1-${{ env.CRAFT_TARGET }}-py${{ env.PYTHON_VERSION }}-${{ hashFiles('craftmaster.ini') }}
 
       - name: Compile（buildFileProviderModule=False）
         run: |
@@ -247,6 +268,27 @@ jobs:
           echo "App bundle: $APP"
           # 基本 sanity check：主二进制存在且非空
           test -s "$APP/Contents/MacOS/FantDrive" || { echo "::error::主二进制缺失"; ls -la "$APP/Contents/MacOS/" || true; exit 1; }
+
+          # macdeployqt 漏拷客户端自有库（run7 实测缺 libfantdrivesync/libfantdrive_csync，启动即崩），手动补齐
+          for lib in libfantdrivesync.0.dylib libfantdrive_csync.0.dylib; do
+            SRC=$(find "$BUILD_DIR" -name "$lib" -not -path '*.app/*' | head -1)
+            [ -n "$SRC" ] || { echo "::error::$lib 在构建树中未找到"; exit 1; }
+            cp -fL "$SRC" "$APP/Contents/Frameworks/$lib"
+          done
+          # fantdrivecmd 残留 runner 绝对路径依赖，改写为 bundle 内相对路径
+          CMD="$APP/Contents/MacOS/fantdrivecmd"
+          for dep in $(otool -L "$CMD" | grep -oE '/Users/runner/[^ ]+\.dylib' || true); do
+            install_name_tool -change "$dep" "@loader_path/../Frameworks/$(basename "$dep")" "$CMD"
+          done
+          ! otool -L "$CMD" | grep -q '/Users/runner/' || { echo "::error::fantdrivecmd 仍有绝对路径依赖"; otool -L "$CMD"; exit 1; }
+          # 修改后重签 adhoc（arm64 无有效签名无法启动）
+          codesign --force --sign - "$APP/Contents/Frameworks/libfantdrivesync.0.dylib" "$APP/Contents/Frameworks/libfantdrive_csync.0.dylib" "$CMD"
+          codesign --force --deep --sign - "$APP"
+
+          # 冒烟测试：能打印版本号说明动态库全部解析成功（run7 的 dyld 崩溃就是缺这步）
+          VER=$(QT_QPA_PLATFORM=minimal "$APP/Contents/MacOS/FantDrive" --version 2>&1) || { echo "::error::冒烟测试失败"; echo "$VER"; exit 1; }
+          echo "smoke test: $VER"
+
           ditto -c -k --sequesterRsrc --keepParent "$APP" FantDrive-macos-arm64-unsigned.zip
 
       - name: Upload app
