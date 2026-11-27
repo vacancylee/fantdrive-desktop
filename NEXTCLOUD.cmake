@@ -24,26 +24,10 @@ set(FANTDRIVE_BRANDING_DIR "${CMAKE_SOURCE_DIR}/branding" CACHE PATH
 #   <ICON_NAME>-w10startmenu.svg  Windows 开始菜单磁贴（缺失会导致 configure FATAL_ERROR）
 #   wizard_logo.svg               账号向导 Logo（APPLICATION_WIZARD_USE_CUSTOM_LOGO=ON 时生效）
 #   <EXECUTABLE>.VisualElementsManifest.xml  开始菜单磁贴清单（文件名跟随 EXECUTABLE）
-if(EXISTS "${FANTDRIVE_BRANDING_DIR}/fantdrive-icon.svg")
-    file(COPY "${FANTDRIVE_BRANDING_DIR}/fantdrive-icon.svg"
-         DESTINATION "${CMAKE_SOURCE_DIR}/theme/colored"
-         FILE_PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
-    file(RENAME "${CMAKE_SOURCE_DIR}/theme/colored/fantdrive-icon.svg"
-                "${CMAKE_SOURCE_DIR}/theme/colored/FantDrive-icon.svg")
-    file(COPY "${FANTDRIVE_BRANDING_DIR}/fantdrive-icon.svg"
-         DESTINATION "${CMAKE_SOURCE_DIR}/theme/colored")
-    file(RENAME "${CMAKE_SOURCE_DIR}/theme/colored/fantdrive-icon.svg"
-                "${CMAKE_SOURCE_DIR}/theme/colored/FantDrive-w10startmenu.svg")
-else()
-    message(WARNING "FANTDRIVE: ${FANTDRIVE_BRANDING_DIR}/fantdrive-icon.svg 不存在，"
-                    "将回落到源码树内已有图标（需手工放置 FantDrive-icon.svg）")
-endif()
-if(EXISTS "${FANTDRIVE_BRANDING_DIR}/fantdrive-logo.svg")
-    file(COPY "${FANTDRIVE_BRANDING_DIR}/fantdrive-logo.svg"
-         DESTINATION "${CMAKE_SOURCE_DIR}/theme/colored")
-    file(RENAME "${CMAKE_SOURCE_DIR}/theme/colored/fantdrive-logo.svg"
-                "${CMAKE_SOURCE_DIR}/theme/colored/wizard_logo.svg")
-endif()
+# 注意：图标/wizard_logo 已直接提交在 theme/colored/（FantDrive-icon.svg、
+# FantDrive-w10startmenu.svg、wizard_logo.svg）。曾用 file(COPY)+file(RENAME)
+# 从 branding/ 铺文件，在大小写不敏感文件系统上会互相覆盖丢文件，已移除。
+
 # VisualElementsManifest 文件名跟随 APPLICATION_EXECUTABLE
 if(EXISTS "${CMAKE_SOURCE_DIR}/theme/nextcloud.VisualElementsManifest.xml"
    AND NOT EXISTS "${CMAKE_SOURCE_DIR}/theme/fantdrive.VisualElementsManifest.xml")

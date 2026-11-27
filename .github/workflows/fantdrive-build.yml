@@ -109,8 +109,13 @@ jobs:
           $buildDir = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
           $bat = Get-ChildItem -Path $buildDir -Recurse -Filter make-msi.bat | Select-Object -First 1
           if (-not $bat) { throw "make-msi.bat not found under $buildDir (BUILD_WIN_MSI 未生效？)" }
+          $wixDir = (Get-ChildItem 'C:\Program Files (x86)\WiX Toolset v3.*' -Directory | Select-Object -First 1).FullName
+          if (-not $wixDir) { throw "WiX Toolset v3 not found" }
+          $env:WIX = $wixDir
+          $env:Path = "$wixDir\bin;$env:Path"
+          # HarvestAppDir = craft 安装前缀（heat 收集客户端 + 全部依赖 DLL，collect-transform.xsl 负责过滤）
           Push-Location $bat.Directory.FullName
-          & cmd /c "`"$($bat.FullName)`""
+          & cmd /c "`"$($bat.FullName)`" `"${{ github.workspace }}\${{ env.CRAFT_TARGET }}`""
           if($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           $msi = Get-ChildItem -Path $buildDir -Recurse -Filter *.msi | Select-Object -First 1
